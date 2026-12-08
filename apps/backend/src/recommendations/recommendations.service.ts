@@ -494,15 +494,25 @@ export class RecommendationsService {
       );
       let promptTemplate = fs.readFileSync(promptPath, 'utf-8');
 
+      const formatAllowance = (
+        val: unknown,
+        unit: 'GB' | '분',
+      ): string => {
+        if (val === undefined || val === null) return '없음';
+        const num = Number(val);
+        if (isNaN(num)) return '없음';
+        if (num === -1 || num >= 999) return '무제한';
+        return `${num}${unit}`;
+      };
+
       const up = session.userPlan || ({} as any);
-      const ud = session.userDemand || ({} as any);
 
       const compactCandidates = candidatePlans.map((cp) => ({
         planName: cp.planName,
         price: cp.baseFee,
         carrier: cp.carrier,
-        dataAllowanceGb: cp.dataAllowanceGb,
-        voiceAllowanceMin: cp.voiceAllowanceMin,
+        dataAllowance: formatAllowance(cp.dataAllowanceGb, 'GB'),
+        voiceAllowance: formatAllowance(cp.voiceAllowanceMin, '분'),
       }));
 
       promptTemplate = promptTemplate
@@ -510,37 +520,72 @@ export class RecommendationsService {
         .replace('{{user_plan_name}}', up.planName || '없음')
         .replace('{{user_base_fee}}', up.baseFee?.toString() || '0')
         .replace(
+          '{{user_data_allowance}}',
+          session.userPlan
+            ? formatAllowance(up.dataAllowanceGb, 'GB')
+            : '없음',
+        )
+        .replace(
+          '{{user_voice_allowance}}',
+          session.userPlan
+            ? formatAllowance(up.voiceAllowanceMin, '분')
+            : '없음',
+        )
+        .replace(
           '{{candidate_plans_json}}',
           JSON.stringify(compactCandidates, null, 2),
         );
 
-      const model = this.genAI.getGenerativeModel({
-        model: 'gemini-2.5-flash',
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: SchemaType.OBJECT,
-            properties: {
-              ai_summary_comment: { type: SchemaType.STRING },
+      const primaryModelName =
+        this.configService.get<string>('GEMINI_MODEL') ||
+        process.env.GEMINI_MODEL ||
+        'gemini-flash-lite-latest';
+      const fallbackModelName =
+        this.configService.get<string>('GEMINI_FALLBACK_MODEL') ||
+        process.env.GEMINI_FALLBACK_MODEL ||
+        'gemini-flash-latest';
+
+      const createSummaryModel = (modelName: string) =>
+        this.genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: SchemaType.OBJECT,
+              properties: {
+                ai_summary_comment: { type: SchemaType.STRING },
+              },
+              required: ['ai_summary_comment'],
             },
-            required: ['ai_summary_comment'],
           },
-        },
-      });
+        });
 
-      this.logger.log(
-        `Calling Gemini API (gemini-2.5-flash) for inputId: ${inputId}`,
-      );
-
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini API timeout')), 10000),
-      );
-
-      const result = (await Promise.race([
-        model.generateContent(promptTemplate),
-        timeoutPromise,
-      ])) as any;
+      const maxAttempts = 2;
+      let result: any;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const targetModelName =
+          attempt === 1 ? primaryModelName : fallbackModelName;
+        this.logger.log(
+          `Calling Gemini API (${targetModelName}, attempt ${attempt}/${maxAttempts}) for inputId: ${inputId}`,
+        );
+        try {
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Gemini API timeout')), 10000),
+          );
+          result = await Promise.race([
+            createSummaryModel(targetModelName).generateContent(promptTemplate),
+            timeoutPromise,
+          ]);
+          break;
+        } catch (err) {
+          if (attempt === maxAttempts) throw err;
+          this.logger.warn(
+            `Gemini API attempt ${attempt} (${targetModelName}) failed (${(err as Error).message}), retrying with ${fallbackModelName}...`,
+          );
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
 
       const responseText = result.response.text();
       const parsed = JSON.parse(responseText);

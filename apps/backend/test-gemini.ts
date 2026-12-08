@@ -12,9 +12,10 @@ async function testGemini() {
     return;
   }
 
-  console.log('Testing Gemini API...');
+  const modelName = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
+  console.log(`Testing Gemini API (${modelName})...`);
   const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+  const model = genAI.getGenerativeModel({ model: modelName });
 
   try {
     const result = await model.generateContent('안녕하세요, 테스트 요청입니다.');
