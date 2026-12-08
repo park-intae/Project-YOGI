@@ -27,13 +27,15 @@
 
 ---
 
-## 🌟 주요 업그레이드 내역 (Phases 16~20)
+## 🌟 주요 업그레이드 내역 (Phases 16~22)
 
 - **Phase 16 - 비동기 추가 추천 (Load More)**: 상위 3개 요금제 외 차순위 요금제 추가 추천을 위한 비동기 페이징(`/more`) 구축.
 - **Phase 17 - 투트랙(Two-Track) AI 속도 혁신**: 요금제 정량 데이터 즉시 반환(<100ms) 후 AI 요약 코멘트를 비동기(`.../summary`)로 병렬 페칭하는 투트랙 UX 도입.
 - **Phase 18 - Turborepo 모노레포 도입**: `apps/frontend`, `apps/backend`, `packages/shared-types` 구조로 전면 재구성하고 Turborepo 캐시 및 빌드 파이프라인 구축.
 - **Phase 19 - CI/CD 파이프라인 & Docker 자동화**: GitHub Actions CI (`ci.yml`), CD (`cd.yml`), 멀티 스테이지 Dockerfile 및 `docker-compose.yml` 오케스트레이션 구성.
 - **Phase 20 - 가중치 기반 다차원 정량 스코어링 고도화 & 테스트 커버리지 관리**: 단순 최저가 정렬(`baseFee ASC`)을 대체하는 가중치 스코어링 엔진(**요금 절감 효율 45% + 데이터 충족도 40% + 음성 통화 충족도 15%**) 도입 및 풀스택 테스트 커버리지(종합 92.1% / 89개 테스트) 달성.
+- **Phase 21 - k6 VU 50 부하 테스트 및 쿼리·캐싱 성능 최적화**: 동시 사용자 50명(`k6`) 부하 검증 후 Prisma 중첩 생성 단일 쿼리화, `CacheModule`(`ioredis` + 인메모리 TTL 폴백), `sessionId` 인덱스 적용으로 전체 평균 응답 시간 **-42.0%(`5.53ms → 3.21ms`)**, 조회 API `p(95)` **-64~68%(`6.67~7.58ms → 2.19~2.72ms`)** 단축.
+- **Phase 22 (1단계) - 컨텍스트 기반 동적 가중치 엔진**: 사용자 입력 조건에 따라 `COST_SAVING`(60/25/15), `DATA_HEAVY`(25/60/15), `VOICE_HEAVY`(30/25/45), `BALANCED`(45/40/15) 프로파일을 자동 전환하도록 고도화 (백엔드 11 스위트 / 60 테스트 PASS).
 
 ---
 
@@ -133,7 +135,7 @@ docker compose up --build
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/v1/recommendations` | 사용자 진단(현재 요금제·사용량, 희망 조건) 접수 및 다형성 세션 생성 (`input_id` 발급) |
-| `GET` | `/api/v1/recommendations/:input_id` | **[Track 1]** 가중치 기반 다차원 정량 스코어링(요금 45%·데이터 40%·통화 15%)을 통한 최적 TOP 3 요금제 및 예상 절감액 즉시 반환 (<100ms) |
+| `GET` | `/api/v1/recommendations/:input_id` | **[Track 1]** 컨텍스트 기반 동적 가중치 스코어링(기본 45%·40%·15% / 절약·데이터·통화 우선 자동 전환)을 통한 최적 TOP 3 요금제 및 예상 절감액 즉시 반환 |
 | `GET` | `/api/v1/recommendations/:input_id/summary` | **[Track 2]** 선정된 TOP 3 요금제에 대한 Gemini AI 개인화 추천 사유 비동기 페칭 |
 | `GET` | `/api/v1/recommendations/:input_id/more` | 기존 추천 요금제(`excluded_ids`)를 제외한 차순위 스코어링 요금제(4위~8위) 비동기 페칭 |
 
@@ -157,6 +159,18 @@ npm run test
 cd apps/backend && npm run test:cov
 cd apps/frontend && npx vitest run --coverage
 ```
+
+### ⚡ 부하 테스트 및 성능 최적화 (k6 · 50 VUs)
+`k6 v2.4.0` 기반 동시 사용자 50명(`35s`, ~`332 req/s`) 부하 테스트를 통해 병목을 측정하고, 세션 생성 단일 쿼리화 및 Redis(`ioredis` + 인메모리 폴백) 캐싱 계층을 적용해 성능을 개선했습니다.
+
+| 지표 | Before | After | 개선율 |
+| :--- | :---: | :---: | :---: |
+| **에러율 (`http_req_failed`)** | `0.00%` | `0.00%` | 유지 |
+| **전체 평균 응답 시간 (`avg`)** | `5.53ms` | **`3.21ms`** | **-42.0%** |
+| **`POST /recommendations` `p(95)`** | `14.75ms` | **`12.07ms`** | **-18.2%** |
+| **`GET /recommendations/:id` `p(95)`** | `6.84ms` | **`2.20ms`** | **-67.8%** |
+| **`GET /recommendations/:id/more` `p(95)`** | `6.67ms` | **`2.19ms`** | **-67.2%** |
+| **`GET /recommendations/:id/summary` `p(95)`** | `7.58ms` | **`2.72ms`** | **-64.1%** |
 
 > **Tip:** 백엔드 테스트는 `antigravity/mocks/` 폴더의 결함 데이터를 활용하여 우체국 알뜰폰 API 호출 실패 시 지수 백오프(Exponential Backoff) 및 자가 치유(Self-healing) 로직, 그리고 DB 격리 E2E 시나리오가 정상 작동하는지를 포함해 검증합니다.
 

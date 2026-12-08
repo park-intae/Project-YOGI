@@ -355,5 +355,61 @@ describe('RecommendationsService', () => {
       expect(result.recommended_plans[0].plan_id).toBe('10');
       expect(result.recommended_plans[1].plan_id).toBe('11');
     });
+
+    it('Dynamic Weights: should switch to COST_SAVING, DATA_HEAVY, VOICE_HEAVY, BALANCED by context', () => {
+      expect(
+        service.resolveWeights(
+          { baseFee: 70000, dataAllowanceGb: 15, voiceAllowanceMin: 200 },
+          { maxFee: 30000 },
+        ).profile,
+      ).toBe('COST_SAVING');
+
+      expect(
+        service.resolveWeights(
+          { baseFee: 69000, dataAllowanceGb: 100, voiceAllowanceMin: 200 },
+          { maxFee: 40000 },
+        ).profile,
+      ).toBe('DATA_HEAVY');
+
+      expect(
+        service.resolveWeights(
+          { baseFee: 50000, dataAllowanceGb: 5, voiceAllowanceMin: -1 },
+          { maxFee: 35000 },
+        ).profile,
+      ).toBe('VOICE_HEAVY');
+
+      expect(
+        service.resolveWeights(
+          { baseFee: 50000, dataAllowanceGb: 20, voiceAllowanceMin: 200 },
+          { maxFee: 35000 },
+        ).profile,
+      ).toBe('BALANCED');
+    });
+
+    it('Dynamic Weights: should prioritize low-fee plan in COST_SAVING profile', () => {
+      const userPlan = {
+        baseFee: 70000,
+        dataAllowanceGb: 10,
+        voiceAllowanceMin: 100,
+      };
+      const demand = { maxFee: 15000, minDataGb: 10, minVoiceMin: 100 };
+
+      const ultraCheap = {
+        baseFee: 7000,
+        dataAllowanceGb: 10,
+        voiceAllowanceMin: 100,
+      };
+      const midBonusData = {
+        baseFee: 15000,
+        dataAllowanceGb: 15,
+        voiceAllowanceMin: 100,
+      };
+
+      expect(
+        service.calculatePlanScore(ultraCheap, userPlan, demand),
+      ).toBeGreaterThan(
+        service.calculatePlanScore(midBonusData, userPlan, demand),
+      );
+    });
   });
 });

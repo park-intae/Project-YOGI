@@ -181,15 +181,21 @@
 - [x] 병목 지점 분석 및 부하 테스트 결과 리포트 기록 (`antigravity/loadtest_report_phase21.md`)
 - [x] 식별된 병목 지점 기반 성능 개선(트랜잭션 단일 쿼리화, Redis 요금제/요약 캐싱 등) 및 재측정 검증
 
+### [Phase 22] 스코어링 엔진 고도화 (동적 가중치 및 데이터 기반 최적화)
+- [x] 1단계: 입력 컨텍스트(`userPlan` + `demand`) 기반 동적 가중치(`resolveWeights`: `COST_SAVING` / `DATA_HEAVY` / `VOICE_HEAVY` / `BALANCED`) 적용 및 단위 테스트 검증 (60개 테스트 PASS)
+- [ ] 2단계: 클릭·가입 링크 전환 로그(`RecommendationFeedback`) 수집 API 및 프론트엔드 트래킹 연동 (`antigravity/plan/scoring_roadmap_phase22.md`)
+- [ ] 2단계: 누적 피드백 로그 기반 오프라인 배치(`NDCG@3` / `CTR` 최대화) 가중치 보정
+- [ ] 3단계: `X-Session-ID` 기반 A/B 테스트 및 Redis 세그먼트별 Contextual Bandit 최적화
+
 ## 2. 🚦 현재 작업 세션 로그 및 중단 점 (Handover Note)
-- **일시**: 2026-12-08T10:34:00+09:00
+- **일시**: 2026-12-08T11:08:00+09:00
 - **완료된 작업**:
-  - Phase 21 (백엔드 API 부하 테스트 및 병목 분석·성능 개선) 전 항목 완료.
-  - `RecommendationsService.createSession` nested create 단일 쿼리화, `CacheModule`/`CacheService`(`ioredis` + 인메모리 TTL 폴백) 도입, `InputSession.sessionId` 인덱스 추가.
-  - Vitest 단위·E2E 테스트 전체 11개 스위트(58개 테스트) 100% PASS 및 NestJS 빌드 확인.
-  - `k6` VU 50 재측정 결과: 전체 평균 `5.53ms → 3.21ms`(-42.0%), 조회 API p(95) `6.67~7.58ms → 2.19~2.72ms`(-64~68%), `POST /recommendations` p(95) `14.75ms → 12.07ms`(-18.2%), 에러율 `0.00%` 달성.
+  - Phase 21 부하 테스트 및 성능 최적화 내역 커밋·푸시 완료 (`3a461cc` → `origin/master`).
+  - Phase 22 1단계 착수 및 완료: `RecommendationsService.resolveWeights()` 구현으로 입력 컨텍스트별 동적 가중치(`COST_SAVING` 60/25/15, `DATA_HEAVY` 25/60/15, `VOICE_HEAVY` 30/25/45, `BALANCED` 45/40/15) 적용.
+  - Vitest 단위·E2E 테스트 11개 스위트(60개 테스트) 100% PASS 및 `nest build` 확인.
+  - 2·3단계 고도화 계획을 `antigravity/plan/scoring_roadmap_phase22.md`에 문서화하고 Phase 22 체크리스트 등록.
 - **중단점 및 다음 작업 (Next Steps)**:
-  - Phase 21 완료. 테스트용 Docker DB(`yogi_postgres_loadtest`, 포트 `5433`)는 필요 시 정리 가능.
+  - Phase 22 1단계 변경사항 확인 후 커밋/푸시 또는 2단계(클릭 피드백 스키마·수집 API) 착수 대기.
 
 ## 🧪 3. 깐깐한 QA 에이전트(QA/Test) 검증 프로토콜
 > AI는 구현 코드를 작성한 후, 스스로를 '시니어 QA 엔지니어' 모드로 전환하여 아래의 테스트 지침을 100% 통과시켜야 합니다.

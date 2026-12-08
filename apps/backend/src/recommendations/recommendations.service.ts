@@ -123,13 +123,80 @@ export class RecommendationsService {
   }
 
   /**
-   * 가중치 기반 다차원 정량 스코어링 엔진 (100점 만점)
-   * - 1) 요금 절감 및 예산 효율 (Price & Savings Score): 가중치 45% (최대 45점)
-   * - 2) 데이터 제공량 충족도 (Data Fit Score): 가중치 40% (최대 40점)
-   * - 3) 음성 통화량 충족도 (Voice Fit Score): 가중치 15% (최대 15점)
+   * 사용자 요금제(userPlan)와 요구 조건(demand) 컨텍스트를 해석해
+   * 상황별 동적 가중치(합계 100)를 산출합니다.
+   */
+  public resolveWeights(
+    userPlan?: any,
+    demand?: any,
+  ): {
+    priceWeight: number;
+    dataWeight: number;
+    voiceWeight: number;
+    profile: 'COST_SAVING' | 'DATA_HEAVY' | 'VOICE_HEAVY' | 'BALANCED';
+  } {
+    const userFee = Math.max(0, Number(userPlan?.baseFee) || 0);
+    const maxBudget = Math.max(0, Number(demand?.maxFee) || 0);
+    const targetDataGb = Math.max(
+      this.normalizeDataGb(userPlan?.dataAllowanceGb),
+      this.normalizeDataGb(demand?.minDataGb),
+    );
+    const targetVoiceMin = Math.max(
+      this.normalizeVoiceMin(userPlan?.voiceAllowanceMin),
+      this.normalizeVoiceMin(demand?.minVoiceMin),
+    );
+
+    const isAggressiveSaving =
+      (maxBudget > 0 && userFee > 0 && maxBudget <= userFee * 0.6) ||
+      (maxBudget > 0 && maxBudget <= 15000);
+
+    if (isAggressiveSaving && targetDataGb < 50) {
+      return {
+        priceWeight: 60,
+        dataWeight: 25,
+        voiceWeight: 15,
+        profile: 'COST_SAVING',
+      };
+    }
+
+    if (
+      targetDataGb >= 50 ||
+      (Number(demand?.minDataGb) > 0 && maxBudget === 0)
+    ) {
+      return {
+        priceWeight: 25,
+        dataWeight: 60,
+        voiceWeight: 15,
+        profile: 'DATA_HEAVY',
+      };
+    }
+
+    if (targetVoiceMin >= 300 && targetDataGb <= 10) {
+      return {
+        priceWeight: 30,
+        dataWeight: 25,
+        voiceWeight: 45,
+        profile: 'VOICE_HEAVY',
+      };
+    }
+
+    return {
+      priceWeight: 45,
+      dataWeight: 40,
+      voiceWeight: 15,
+      profile: 'BALANCED',
+    };
+  }
+
+  /**
+   * 컨텍스트 기반 동적 가중치 다차원 정량 스코어링 엔진 (100점 만점)
+   * - 기본(BALANCED): 요금 절감 45% + 데이터 충족 40% + 음성 통화 15%
+   * - 입력 조건(절약/데이터/통화 우선)에 따라 가중치 자동 조정
    */
   public calculatePlanScore(plan: any, userPlan?: any, demand?: any): number {
-    // 1. 요금 절감 및 예산 효율 점수 (최대 45점)
+    const weights = this.resolveWeights(userPlan, demand);
+
+    // 1. 요금 절감 및 예산 효율 정규화 점수 (0.0 ~ 1.0)
     const planFee = Math.max(0, Number(plan?.baseFee) || 0);
     const userFee = Math.max(0, Number(userPlan?.baseFee) || 0);
     const maxBudget = Math.max(0, Number(demand?.maxFee) || 0);
@@ -137,62 +204,67 @@ export class RecommendationsService {
     const referenceFee =
       userFee > 0 ? userFee : maxBudget > 0 ? maxBudget : 50000;
 
-    let priceScore = 0;
+    let priceNorm = 0;
     if (planFee <= referenceFee) {
       const savingsRatio = (referenceFee - planFee) / referenceFee;
-      priceScore = 20 + Math.min(1, savingsRatio) * 25;
+      priceNorm = (20 + Math.min(1, savingsRatio) * 25) / 45;
     } else {
       const overRatio = (planFee - referenceFee) / referenceFee;
-      priceScore = Math.max(0, 15 * (1 - overRatio));
+      priceNorm = Math.max(0, 15 * (1 - overRatio)) / 45;
     }
 
-    // 2. 데이터 제공량 충족도 점수 (최대 40점)
+    // 2. 데이터 제공량 충족도 정규화 점수 (0.0 ~ 1.0)
     const targetDataGb = Math.max(
       this.normalizeDataGb(userPlan?.dataAllowanceGb),
       this.normalizeDataGb(demand?.minDataGb),
     );
     const planDataGb = this.normalizeDataGb(plan?.dataAllowanceGb);
 
-    let dataScore = 0;
+    let dataNorm = 0;
     if (targetDataGb > 0) {
       if (planDataGb >= targetDataGb) {
         const bonusRatio = Math.min(
           1,
           (planDataGb - targetDataGb) / Math.max(targetDataGb, 10),
         );
-        dataScore = 32 + bonusRatio * 8;
+        dataNorm = (32 + bonusRatio * 8) / 40;
       } else {
         const fitRatio = planDataGb / targetDataGb;
-        dataScore = Math.pow(fitRatio, 1.5) * 25;
+        dataNorm = (Math.pow(fitRatio, 1.5) * 25) / 40;
       }
     } else {
-      dataScore = Math.min(1, planDataGb / 50) * 40;
+      dataNorm = Math.min(1, planDataGb / 50);
     }
 
-    // 3. 음성 통화량 충족도 점수 (최대 15점)
+    // 3. 음성 통화량 충족도 정규화 점수 (0.0 ~ 1.0)
     const targetVoiceMin = Math.max(
       this.normalizeVoiceMin(userPlan?.voiceAllowanceMin),
       this.normalizeVoiceMin(demand?.minVoiceMin),
     );
     const planVoiceMin = this.normalizeVoiceMin(plan?.voiceAllowanceMin);
 
-    let voiceScore = 0;
+    let voiceNorm = 0;
     if (targetVoiceMin > 0) {
       if (planVoiceMin >= targetVoiceMin) {
         const bonusRatio = Math.min(
           1,
           (planVoiceMin - targetVoiceMin) / Math.max(targetVoiceMin, 100),
         );
-        voiceScore = 12 + bonusRatio * 3;
+        voiceNorm = (12 + bonusRatio * 3) / 15;
       } else {
         const fitRatio = planVoiceMin / targetVoiceMin;
-        voiceScore = fitRatio * 10;
+        voiceNorm = (fitRatio * 10) / 15;
       }
     } else {
-      voiceScore = Math.min(1, planVoiceMin / 300) * 15;
+      voiceNorm = Math.min(1, planVoiceMin / 300);
     }
 
-    return Number((priceScore + dataScore + voiceScore).toFixed(2));
+    const totalScore =
+      priceNorm * weights.priceWeight +
+      dataNorm * weights.dataWeight +
+      voiceNorm * weights.voiceWeight;
+
+    return Number(totalScore.toFixed(2));
   }
 
   private async getSessionWithDetails(inputId: string, sessionId: string) {

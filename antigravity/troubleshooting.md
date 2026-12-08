@@ -104,3 +104,11 @@
   - **트랜잭션 단일 쿼리화**: `createSession`을 Prisma `nested create` + `include` 단일 왕복 쿼리로 통합하고, 생성 직후 `session:${id}` 캐시를 워밍함 (`POST p(95)` `14.75ms → 12.07ms`, `-18.2%`).
   - **캐싱 계층 도입**: `CacheModule` / `CacheService`(`REDIS_URL` 설정 시 `ioredis`, 미설정 시 인메모리 TTL 폴백)를 도입해 `plans:active`(TTL 3600s), `session:${inputId}`(TTL 300s), 프로덕션 요약 `summary:${inputId}`(TTL 3600s)를 캐싱하고, `TelemetryService.handleDailyPipeline` 완료 시 캐시를 무효화하도록 연동 (`GET p(95)` `6.67~7.58ms → 2.19~2.72ms`, `max` `40~58ms → 5~8ms`, 전체 평균 `5.53ms → 3.21ms`).
   - **인덱스 및 테스트 보강**: `schema.prisma`의 `InputSession`에 `@@index([sessionId])`를 추가하고, `NODE_ENV=test` 시 캐시 바이패스 및 E2E `inputSession.create` Mock + `cache.service.spec.ts`를 추가해 전체 11개 스위트(58개 테스트) 100% 통과를 검증함.
+
+## 16. 정적 휴리스틱 가중치의 컨텍스트 기반 동적 가중치 전환 (Phase 22 1단계)
+- **문제 발생**: `calculatePlanScore`가 모든 사용자 입력에 동일한 고정 가중치(요금 절감 45% · 데이터 40% · 통화 15%)를 적용해, 대폭 요금 절감을 원하는 사용자나 고용량 데이터/장시간 통화 중심 사용자의 의도에 유연하게 대응하지 못하는 한계가 있었음.
+- **원인**: `userPlan`과 `userDemand`에 담긴 예산 절감 폭 및 데이터·통화 요구 수준을 해석해 가중치를 분기하는 컨텍스트 추론 계층이 부재했음.
+- **해결 방안**:
+  - `RecommendationsService.resolveWeights(userPlan, demand)`를 추가해 입력 컨텍스트에 따라 `COST_SAVING`(60/25/15), `DATA_HEAVY`(25/60/15), `VOICE_HEAVY`(30/25/45), `BALANCED`(45/40/15) 프로파일을 동적 선택하도록 개선하고, `calculatePlanScore`가 정규화 점수(0~1) × 동적 가중치로 계산하도록 리팩토링함.
+  - `recommendations.service.spec.ts`에 컨텍스트 프로파일 전환 및 절약 우선 랭킹 단위 테스트 2종을 추가해 전체 11개 스위트(60개 테스트) 100% PASS 및 `nest build` 성공을 확인함.
+  - 클릭 피드백 수집·배치 보정(2단계) 및 A/B·Contextual Bandit(3단계) 로드맵은 `antigravity/plan/scoring_roadmap_phase22.md`에 기록함.
