@@ -93,3 +93,14 @@
 - **문제 발생**: 로컬 PostgreSQL(`localhost:5432`)이 꺼져 있는 격리 환경에서 `npm run test` 실행 시 `app.e2e-spec.ts`와 `sessions.e2e-spec.ts`에서 `PrismaClientInitializationError` 발생.
 - **원인**: `recommendations.e2e-spec.ts`는 `.overrideProvider(PrismaService)`로 DB 격리 Mocking이 적용되어 있었으나, 초기 작성된 두 E2E 파일에는 `PrismaService` 오버라이드가 누락되어 `onModuleInit()` 시 실제 DB 연결을 시도함.
 - **해결 방안**: `backend_instructions.md` 4번(네트워크/인프라 격리 테스트 규칙)에 의거하여 `app.e2e-spec.ts` 및 `sessions.e2e-spec.ts`에도 인메모리 `PrismaService` Mocking을 적용, 외부 DB 의존성 없이 전체 10개 테스트 파일(51개 테스트)이 100% 통과하도록 개선함.
+
+## 15. k6 VU 50 부하 테스트 기반 DB 왕복 병목·중복 조회 최적화 및 E2E Mock 보강 (Phase 21)
+- **문제 발생**: `k6` VU 50 부하 테스트(`330 req/s`) 실행 결과 HTTP 에러는 `0.00%`였으나, `POST /api/v1/recommendations`의 `p(95)`가 `14.75ms`로 조회 API 대비 2배 이상 높았고, 결과 조회 3종(`GET /:input_id`, `/more`, `/summary`)에서 최대 꼬리 지연(`max`)이 `40~58ms`까지 튀는 현상이 확인됨.
+- **원인**:
+  - `RecommendationsService.createSession`의 `$transaction` 내부에서 `inputSession.create` → `userPlan.create` → `userDemand.create` → `findUnique` 순으로 **4회 순차 DB 왕복**이 발생함.
+  - 결과 페이지 진입 시 호출되는 3개 조회 API가 매번 `inputSession.findUnique`와 `plan.findMany` 전체 조회를 중복 실행하고 있었으며, `InputSession.sessionId` 컬럼에 인덱스가 없었음.
+  - 또한 `createSession`을 단일 중첩 생성으로 리팩토링할 경우, 기존 E2E 테스트(`sessions.e2e-spec.ts`, `recommendations.e2e-spec.ts`)의 `mockPrismaService.inputSession`에 `create` Mock이 누락되어 호환 수정이 필요했음.
+- **해결 방안**:
+  - **트랜잭션 단일 쿼리화**: `createSession`을 Prisma `nested create` + `include` 단일 왕복 쿼리로 통합하고, 생성 직후 `session:${id}` 캐시를 워밍함 (`POST p(95)` `14.75ms → 12.07ms`, `-18.2%`).
+  - **캐싱 계층 도입**: `CacheModule` / `CacheService`(`REDIS_URL` 설정 시 `ioredis`, 미설정 시 인메모리 TTL 폴백)를 도입해 `plans:active`(TTL 3600s), `session:${inputId}`(TTL 300s), 프로덕션 요약 `summary:${inputId}`(TTL 3600s)를 캐싱하고, `TelemetryService.handleDailyPipeline` 완료 시 캐시를 무효화하도록 연동 (`GET p(95)` `6.67~7.58ms → 2.19~2.72ms`, `max` `40~58ms → 5~8ms`, 전체 평균 `5.53ms → 3.21ms`).
+  - **인덱스 및 테스트 보강**: `schema.prisma`의 `InputSession`에 `@@index([sessionId])`를 추가하고, `NODE_ENV=test` 시 캐시 바이패스 및 E2E `inputSession.create` Mock + `cache.service.spec.ts`를 추가해 전체 11개 스위트(58개 테스트) 100% 통과를 검증함.

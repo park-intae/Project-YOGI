@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../common/cache/cache.service';
 import { Cron } from '@nestjs/schedule';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -17,6 +18,7 @@ export class TelemetryService {
     private readonly prisma: PrismaService,
     private readonly httpService: HttpService,
     private readonly crawlerService: CrawlerService,
+    @Optional() private readonly cacheService?: CacheService,
   ) {}
 
   /**
@@ -37,6 +39,8 @@ export class TelemetryService {
       // 3. Crawler (URL 사전 스크래핑)
       this.logger.log('[Cron Pipeline] Running crawler to fetch deep links...');
       await this.crawlerService.updatePlanUrls();
+
+      await this.cacheService?.del('plans:active');
 
       this.logger.log(
         '[Cron Pipeline] Daily Telemetry pipeline completed successfully.',

@@ -5,8 +5,10 @@ import {
   ForbiddenException,
   Logger,
   ServiceUnavailableException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../common/cache/cache.service';
 import { CreateSessionDto } from './dto/create-session.dto';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI, Schema, SchemaType } from '@google/generative-ai';
@@ -22,6 +24,7 @@ export class RecommendationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    @Optional() private readonly cacheService?: CacheService,
   ) {
     const apiKey =
       this.configService.get<string>('GEMINI_API_KEY') ||
@@ -49,50 +52,50 @@ export class RecommendationsService {
         );
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const inputSession = await tx.inputSession.create({
-        data: {
-          sessionId,
-        },
-      });
-
-      if (dto.current_plan) {
-        await tx.userPlan.create({
-          data: {
-            inputId: inputSession.id,
-            carrier: dto.current_plan.actual_carrier,
-            baseNetwork: dto.current_plan.actual_base_network || 'UNKNOWN',
-            planName: dto.current_plan.actual_plan_name,
-            networkType: 'UNKNOWN', // Legacy field fallback
-            baseFee: dto.current_plan.actual_monthly_fee,
-            dataAllowanceGb: dto.current_plan.actual_data_usage,
-            voiceAllowanceMin: dto.current_plan.actual_voice_usage,
-          },
-        });
-      }
-
-      if (dto.demand_condition) {
-        await tx.userDemand.create({
-          data: {
-            inputId: inputSession.id,
-            preferredCarrier: dto.demand_condition.preferred_carrier_type,
-            preferredBaseNetwork: dto.demand_condition.preferred_base_network,
-            preferredNetworkType: dto.demand_condition.preferred_network_type,
-            maxFee: dto.demand_condition.max_budget,
-            minDataGb: dto.demand_condition.min_data_gb,
-            minVoiceMin: dto.demand_condition.min_voice_min,
-          },
-        });
-      }
-
-      return await tx.inputSession.findUnique({
-        where: { id: inputSession.id },
-        include: {
-          userPlan: true,
-          userDemand: true,
-        },
-      });
+    const created = await this.prisma.inputSession.create({
+      data: {
+        sessionId,
+        ...(dto.current_plan
+          ? {
+              userPlan: {
+                create: {
+                  carrier: dto.current_plan.actual_carrier,
+                  baseNetwork:
+                    dto.current_plan.actual_base_network || 'UNKNOWN',
+                  planName: dto.current_plan.actual_plan_name,
+                  networkType: 'UNKNOWN', // Legacy field fallback
+                  baseFee: dto.current_plan.actual_monthly_fee,
+                  dataAllowanceGb: dto.current_plan.actual_data_usage,
+                  voiceAllowanceMin: dto.current_plan.actual_voice_usage,
+                },
+              },
+            }
+          : {}),
+        ...(dto.demand_condition
+          ? {
+              userDemand: {
+                create: {
+                  preferredCarrier: dto.demand_condition.preferred_carrier_type,
+                  preferredBaseNetwork:
+                    dto.demand_condition.preferred_base_network,
+                  preferredNetworkType:
+                    dto.demand_condition.preferred_network_type,
+                  maxFee: dto.demand_condition.max_budget,
+                  minDataGb: dto.demand_condition.min_data_gb,
+                  minVoiceMin: dto.demand_condition.min_voice_min,
+                },
+              },
+            }
+          : {}),
+      },
+      include: {
+        userPlan: true,
+        userDemand: true,
+      },
     });
+
+    await this.cacheService?.set(`session:${created.id}`, created, 300);
+    return created;
   }
 
   /**
@@ -192,33 +195,84 @@ export class RecommendationsService {
     return Number((priceScore + dataScore + voiceScore).toFixed(2));
   }
 
+  private async getSessionWithDetails(inputId: string, sessionId: string) {
+    const cacheKey = `session:${inputId}`;
+    let session = await this.cacheService?.get<any>(cacheKey);
+
+    if (!session) {
+      session = await this.prisma.inputSession.findUnique({
+        where: { id: inputId },
+        include: {
+          userPlan: true,
+          userDemand: true,
+        },
+      });
+      if (session) {
+        await this.cacheService?.set(cacheKey, session, 300);
+      }
+    }
+
+    if (!session) {
+      throw new NotFoundException(
+        'Session data not found for the given input_id',
+      );
+    }
+
+    if (session.sessionId !== sessionId) {
+      throw new ForbiddenException('Forbidden. Session ID mismatch.');
+    }
+
+    return session;
+  }
+
   private async getCandidatePlans(demand: any, limit = 15, userPlan?: any) {
-    const where: any = { baseFee: { gt: 0 } };
+    const cacheKey = 'plans:active';
+    let allActivePlans = await this.cacheService?.get<any[]>(cacheKey);
 
-    if (demand?.maxFee)
-      where.baseFee = { ...where.baseFee, lte: demand.maxFee };
-    if (demand?.preferredCarrier) where.carrier = demand.preferredCarrier;
-    if (demand?.preferredBaseNetwork)
-      where.baseNetwork = demand.preferredBaseNetwork;
-    if (demand?.preferredNetworkType)
-      where.networkType = demand.preferredNetworkType;
+    if (!allActivePlans) {
+      allActivePlans = await this.prisma.plan.findMany({
+        where: { baseFee: { gt: 0 } },
+        orderBy: { baseFee: 'asc' },
+        select: {
+          id: true,
+          carrier: true,
+          baseNetwork: true,
+          networkType: true,
+          planName: true,
+          baseFee: true,
+          dataAllowanceGb: true,
+          voiceAllowanceMin: true,
+          planUrl: true,
+        },
+      });
 
-    const candidates = await this.prisma.plan.findMany({
-      where,
-      orderBy: { baseFee: 'asc' },
-      select: {
-        id: true,
-        carrier: true,
-        baseNetwork: true,
-        planName: true,
-        baseFee: true,
-        dataAllowanceGb: true,
-        voiceAllowanceMin: true,
-        planUrl: true,
-      },
+      if (allActivePlans && allActivePlans.length > 0) {
+        await this.cacheService?.set(cacheKey, allActivePlans, 3600);
+      }
+    }
+
+    if (!allActivePlans || allActivePlans.length === 0) {
+      return [];
+    }
+
+    const candidates = allActivePlans.filter((plan) => {
+      if (demand?.maxFee && plan.baseFee > demand.maxFee) return false;
+      if (demand?.preferredCarrier && plan.carrier !== demand.preferredCarrier)
+        return false;
+      if (
+        demand?.preferredBaseNetwork &&
+        plan.baseNetwork !== demand.preferredBaseNetwork
+      )
+        return false;
+      if (
+        demand?.preferredNetworkType &&
+        plan.networkType !== demand.preferredNetworkType
+      )
+        return false;
+      return true;
     });
 
-    if (!candidates || candidates.length === 0) {
+    if (candidates.length === 0) {
       return [];
     }
 
@@ -243,23 +297,7 @@ export class RecommendationsService {
     sessionId: string,
     isDevMode = false,
   ) {
-    const session = await this.prisma.inputSession.findUnique({
-      where: { id: inputId },
-      include: {
-        userPlan: true,
-        userDemand: true,
-      },
-    });
-
-    if (!session) {
-      throw new NotFoundException(
-        'Session data not found for the given input_id',
-      );
-    }
-
-    if (session.sessionId !== sessionId) {
-      throw new ForbiddenException('Forbidden. Session ID mismatch.');
-    }
+    const session = await this.getSessionWithDetails(inputId, sessionId);
 
     const candidatePlans = await this.getCandidatePlans(
       session.userDemand,
@@ -297,23 +335,7 @@ export class RecommendationsService {
     excludedIds: string[],
     isDevMode = false,
   ) {
-    const session = await this.prisma.inputSession.findUnique({
-      where: { id: inputId },
-      include: {
-        userPlan: true,
-        userDemand: true,
-      },
-    });
-
-    if (!session) {
-      throw new NotFoundException(
-        'Session data not found for the given input_id',
-      );
-    }
-
-    if (session.sessionId !== sessionId) {
-      throw new ForbiddenException('Forbidden. Session ID mismatch.');
-    }
+    const session = await this.getSessionWithDetails(inputId, sessionId);
 
     let candidatePlans = await this.getCandidatePlans(
       session.userDemand,
@@ -367,23 +389,7 @@ export class RecommendationsService {
     sessionId: string,
     isDevMode = false,
   ) {
-    const session = await this.prisma.inputSession.findUnique({
-      where: { id: inputId },
-      include: {
-        userPlan: true,
-        userDemand: true,
-      },
-    });
-
-    if (!session) {
-      throw new NotFoundException(
-        'Session data not found for the given input_id',
-      );
-    }
-
-    if (session.sessionId !== sessionId) {
-      throw new ForbiddenException('Forbidden. Session ID mismatch.');
-    }
+    const session = await this.getSessionWithDetails(inputId, sessionId);
 
     const candidatePlans = await this.getCandidatePlans(
       session.userDemand,
@@ -399,6 +405,14 @@ export class RecommendationsService {
         ai_summary_comment:
           'API 키가 없거나 개발(Mock) 모드이므로 임시 요약 멘트를 반환합니다.',
       };
+    }
+
+    const summaryCacheKey = `summary:${inputId}`;
+    const cachedSummary = await this.cacheService?.get<{
+      ai_summary_comment: string;
+    }>(summaryCacheKey);
+    if (cachedSummary) {
+      return cachedSummary;
     }
 
     try {
@@ -458,10 +472,12 @@ export class RecommendationsService {
 
       const responseText = result.response.text();
       const parsed = JSON.parse(responseText);
-
-      return {
+      const summaryResult = {
         ai_summary_comment: parsed.ai_summary_comment,
       };
+
+      await this.cacheService?.set(summaryCacheKey, summaryResult, 3600);
+      return summaryResult;
     } catch (error) {
       this.logger.error(`AI Summary failed: ${(error as Error).message}`);
       throw new ServiceUnavailableException('AI 요약 생성 실패');

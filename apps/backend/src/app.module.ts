@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
+import { CacheModule } from './common/cache/cache.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { RecommendationsModule } from './recommendations/recommendations.module';
 
@@ -11,6 +12,7 @@ import { RecommendationsModule } from './recommendations/recommendations.module'
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
+    CacheModule,
     PrismaModule,
     TelemetryModule,
     RecommendationsModule,

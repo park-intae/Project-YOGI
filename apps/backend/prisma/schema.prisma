@@ -38,6 +38,7 @@ model InputSession {
   userPlan   UserPlan?
   userDemand UserDemand?
 
+  @@index([sessionId])
   @@map("input_sessions")
 }
 

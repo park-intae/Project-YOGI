@@ -44,6 +44,22 @@ const mockPrismaService = {
     return cb(tx);
   }),
   inputSession: {
+    create: vi.fn().mockImplementation(async ({ data }) => {
+      if (data.sessionId === 'session-test-a') {
+        return {
+          id: '00000000-0000-4000-8000-00000000000a',
+          sessionId: data.sessionId,
+          userPlan: data.userPlan?.create || null,
+          userDemand: data.userDemand?.create || null,
+        };
+      }
+      return {
+        id: '11111111-1111-4111-8111-111111111111',
+        sessionId: data.sessionId,
+        userPlan: data.userPlan?.create || null,
+        userDemand: data.userDemand?.create || null,
+      };
+    }),
     findUnique: vi.fn().mockImplementation(async ({ where }) => {
       if (where.id === '11111111-1111-4111-8111-111111111111')
         return {
