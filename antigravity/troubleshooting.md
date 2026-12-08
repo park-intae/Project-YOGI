@@ -112,3 +112,19 @@
   - `RecommendationsService.resolveWeights(userPlan, demand)`를 추가해 입력 컨텍스트에 따라 `COST_SAVING`(60/25/15), `DATA_HEAVY`(25/60/15), `VOICE_HEAVY`(30/25/45), `BALANCED`(45/40/15) 프로파일을 동적 선택하도록 개선하고, `calculatePlanScore`가 정규화 점수(0~1) × 동적 가중치로 계산하도록 리팩토링함.
   - `recommendations.service.spec.ts`에 컨텍스트 프로파일 전환 및 절약 우선 랭킹 단위 테스트 2종을 추가해 전체 11개 스위트(60개 테스트) 100% PASS 및 `nest build` 성공을 확인함.
   - 클릭 피드백 수집·배치 보정(2단계) 및 A/B·Contextual Bandit(3단계) 로드맵은 `antigravity/plan/scoring_roadmap_phase22.md`에 기록함.
+
+## 17. AI 요약 프롬프트 환각(센티넬·과일반화) 제거 및 최신 모델 전환·지연 최적화
+- **문제 발생**: `RecommendationsService.getRecommendationSummary`의 실제 Gemini API 호출 기반 20개 시나리오 정량 Eval(`v1`) 결과, HTTP 200 응답의 JSON 파싱 성공률은 `100.00% (17/17)`였으나 **환각률 `23.53% (4/17)`**, End-to-End 성공률 `85.00% (17/20)`(타임아웃/`503` 3건), `harness.yaml` 지연 임계치(`2,000ms`) 초과율 **`76.47%` (`avg 5,062ms`, `p95 9,704ms`)**로 확인됨.
+- **원인**:
+  - **내부 센티넬 노출 (`5.88%`)**: DB 무제한 센티넬 값(`9999`, `-1`)을 그대로 프롬프트에 주입해 `"무제한(9999분)"`을 출력함.
+  - **미전달 스펙 비교·산술 혼동 (`17.65%`)**: 사용자 현재 데이터·통화량을 프롬프트에 전달하지 않아 미확인 스펙 증가를 임의 단정하거나, 추천 요금제 가격을 절감액으로 오표기함.
+  - **과일반화 (`v2` 1건, `5.88%`)**: 후보가 2개(`SKT망`+`KT망`)뿐인 경우에도 프롬프트가 3줄 출력을 강제해 3번 줄에서 `"모두 동일 통신사 망"`으로 잘못 일반화함.
+  - **모델 병목**: 구형 `gemini-2.5-flash` 하드코딩으로 인해 응답 지연이 `5초` 안팎으로 길고 고부하 시 `503`·타임아웃이 발생함.
+- **해결 방안**:
+  - **전처리·프롬프트 보강**: `formatAllowance` 헬퍼로 `999 이상`/`-1`을 `"무제한"`으로 정규화하고, `user_data_allowance`·`user_voice_allowance` 주입 및 `recommendation_summary_v1.md`에 미확인 스펙 비교 금지·절감액 산술(`현재 통신비 - 추천 요금제 가격`) 엄수·후보 수 비례 넘버링·통신사 망 일반화 금지 규칙을 추가함.
+  - **최신 모델 전환 및 폴백**: 하드코딩된 `'gemini-2.5-flash'`를 제거하고 `GEMINI_MODEL`(기본 `'gemini-flash-lite-latest'`) + 1회 재시도 폴백(`GEMINI_FALLBACK_MODEL`, 기본 `'gemini-flash-latest'`) 구조로 전환함.
+- **정량 성과 (`v1 → v4`, 상세: `antigravity/ai_eval_report.md`)**:
+  - **환각률**: `23.53% (4/17)` → `5.88% (1/17)` → **`0.00%` (`v3` 0/20, `v4` 0/18)**
+  - **JSON 파싱 성공률 (HTTP 200 기준)**: **`100.00%`** 유지 (`v3` 20/20, `v4` 18/18)
+  - **성공 응답 지연**: `avg 5,062ms → 1,155ms (-77.18%)`, `med 5,379ms → 1,115ms (-79.27%)`, `p95 9,704ms → 1,808ms (-81.37%)`, `2,000ms` 초과율 **`76.47% → 0.00%`**
+  - **단위 테스트**: `recommendations.service.spec.ts` 18/18 통과 확인.
