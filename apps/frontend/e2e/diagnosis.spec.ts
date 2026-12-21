@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 const MOCK_INPUT_ID = 'e2e-input-123';
 
@@ -169,5 +170,51 @@ test.describe('진단 입력 및 AI 요금제 추천 핵심 플로우', () => {
 
     await expect(page.getByText('모두다 맘껏 100GB+')).toBeVisible();
     await expect(page.getByText('AI 요약을 불러오는 데 실패했습니다.')).toBeVisible();
+  });
+
+  test('결과 페이지 접근성 자동 검사(axe-core)를 통과한다', async ({ page }) => {
+    await page.route(new RegExp(`/api/v1/recommendations/${MOCK_INPUT_ID}`), async (route) => {
+      const url = route.request().url();
+      if (url.includes('/summary')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ai_summary_comment: '현재 요금제 대비 월 55,100원 절감 가능한 KT M모바일 요금제를 1순위로 추천합니다.',
+          }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockRecommendationsResponse),
+      });
+    });
+
+    await page.goto(`/?input_id=${MOCK_INPUT_ID}`);
+    await expect(page.getByRole('heading', { name: 'AI 추천 요금제' })).toBeVisible();
+    await expect(page.getByText('모두다 맘껏 100GB+')).toBeVisible();
+
+    const accessibilityScanResults = await new AxeBuilder({ page }).analyze();
+
+    if (accessibilityScanResults.violations.length > 0) {
+      console.log(
+        'Axe violations:',
+        JSON.stringify(
+          accessibilityScanResults.violations.map((v) => ({
+            id: v.id,
+            impact: v.impact,
+            description: v.description,
+            nodes: v.nodes.map((n) => ({ target: n.target, failureSummary: n.failureSummary })),
+          })),
+          null,
+          2
+        )
+      );
+    }
+
+    expect(accessibilityScanResults.violations).toEqual([]);
   });
 });

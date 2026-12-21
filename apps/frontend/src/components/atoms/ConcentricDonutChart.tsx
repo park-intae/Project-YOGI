@@ -152,7 +152,7 @@ export default function ConcentricDonutChart({
 
   return (
     <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-      <Doughnut data={data} options={options} />
+      <Doughnut data={data} options={options} aria-label={`${label} 비교 차트`} />
       {/* Center Label Overlay */}
       <div className="absolute flex items-center justify-center pointer-events-none">
         <span className="text-[10px] font-bold text-gray-500 whitespace-nowrap">{label}</span>

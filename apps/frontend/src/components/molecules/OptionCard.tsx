@@ -34,7 +34,7 @@ export default function OptionCard({ mode, selectedMode, onClick }: OptionCardPr
           <div className={`w-5 h-5 rounded-full border-[5px] ${isSelected ? 'border-blue-600' : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900'}`}></div>
         </div>
         <div className="text-left">
-          <h3 className={`text-lg font-bold mb-1 ${isSelected ? 'text-blue-600' : 'text-gray-700 dark:text-gray-200'}`}>{content.title}</h3>
+          <h2 className={`text-lg font-bold mb-1 ${isSelected ? 'text-blue-600' : 'text-gray-700 dark:text-gray-200'}`}>{content.title}</h2>
           <p className="text-gray-500 dark:text-gray-400 text-sm whitespace-pre-line">{content.description}</p>
         </div>
       </div>

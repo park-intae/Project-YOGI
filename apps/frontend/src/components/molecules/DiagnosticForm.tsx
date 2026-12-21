@@ -77,8 +77,8 @@ export default function DiagnosticForm() {
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-4 mb-8">
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">통신사 선택</label>
-              <select name="carrier" defaultValue={defaultCarrier} className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all cursor-pointer appearance-none">
+              <label htmlFor="carrier-select" className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">통신사 선택</label>
+              <select id="carrier-select" name="carrier" defaultValue={defaultCarrier} className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all cursor-pointer appearance-none">
                 <option value="SKT">SKT</option>
                 <option value="KT">KT</option>
                 <option value="LGU+">LG U+</option>
@@ -87,13 +87,13 @@ export default function DiagnosticForm() {
             </div>
             
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">현재 요금제</label>
-              <input name="planName" type="text" defaultValue="5GX 프라임" className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all" />
+              <label htmlFor="plan-name-input" className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">현재 요금제</label>
+              <input id="plan-name-input" name="planName" type="text" defaultValue="5GX 프라임" className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all" />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">월 요금 (원)</label>
-              <input name="baseFee" type="text" defaultValue="89,000" className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all" />
+              <label htmlFor="base-fee-input" className="text-xs font-semibold text-gray-500 dark:text-gray-400 ml-2">월 요금 (원)</label>
+              <input id="base-fee-input" name="baseFee" type="text" defaultValue="89,000" className="w-full p-2 border border-transparent rounded-lg bg-transparent hover:bg-gray-50 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-gray-900 dark:text-white font-bold transition-all" />
             </div>
 
             <div className="space-y-1">

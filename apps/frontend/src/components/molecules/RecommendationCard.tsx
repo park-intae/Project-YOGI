@@ -100,7 +100,7 @@ const RecommendationCard = memo(function RecommendationCard({ idx, rec, currentF
 
       {/* Plan Name & Price */}
       <div className="text-center mb-4">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-white">{rec.plan_name}</h3>
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white">{rec.plan_name}</h2>
         <p className="text-2xl font-bold text-gray-900 dark:text-white mt-2">월 {rec.price.toLocaleString()}원</p>
       </div>
 

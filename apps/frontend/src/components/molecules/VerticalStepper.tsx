@@ -73,7 +73,7 @@ export default function VerticalStepper() {
   if (visibleSteps.length <= 1) return null; // Hide stepper if there's only 1 step (e.g. initial form state)
 
   return (
-    <div className="fixed right-6 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col items-center">
+    <nav aria-label="진단 단계 이동" className="fixed right-6 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col items-center">
       <div className="bg-white dark:bg-slate-900 rounded-full shadow-lg border border-gray-100 dark:border-slate-800 p-4 flex flex-col items-center space-y-6">
         {visibleSteps.map((step, index) => {
           const isActive = index <= activeStep;
@@ -107,6 +107,6 @@ export default function VerticalStepper() {
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }
