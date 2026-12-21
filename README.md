@@ -37,6 +37,7 @@
 - **Phase 21 - k6 VU 50 부하 테스트 및 쿼리·캐싱 성능 최적화**: 동시 사용자 50명(`k6`) 부하 검증 후 Prisma 중첩 생성 단일 쿼리화, `CacheModule`(`ioredis` + 인메모리 TTL 폴백), `sessionId` 인덱스 적용으로 전체 평균 응답 시간 **-42.0%(`5.53ms → 3.21ms`)**, 조회 API `p(95)` **-64~68%(`6.67~7.58ms → 2.19~2.72ms`)** 단축.
 - **Phase 22 (1단계) - 컨텍스트 기반 동적 가중치 엔진**: 사용자 입력 조건에 따라 `COST_SAVING`(60/25/15), `DATA_HEAVY`(25/60/15), `VOICE_HEAVY`(30/25/45), `BALANCED`(45/40/15) 프로파일을 자동 전환하도록 고도화 (백엔드 11 스위트 / 60 테스트 PASS).
 - **AI 응답 정량 Eval · 환각 제거 및 최신 모델 전환**: 20개 시나리오 실측 Eval 기반 전처리 정규화·프롬프트 가드레일·최신 모델(`gemini-flash-lite-latest` 주 모델 + `gemini-flash-latest` 폴백) 적용으로 **JSON 파싱 100.00% 유지**, **환각률 `23.53% → 0.00%`(-23.53%p)**, **평균 응답 지연 `5,062ms → 1,155ms`(-77.18%)**, **`p95` `9,704ms → 1,808ms`(-81.37%)** 달성 ([상세 리포트](antigravity/ai_eval_report.md)).
+- **Playwright E2E · 접근성(`@axe-core/playwright`) · 시각 회귀 & AI 에이전트 QA 하네스**: `page.route()` 모킹 기반 핵심 플로우·폴백 UI E2E, `@axe-core/playwright` 접근성 자동 검사(위반 0건), Docker Linux 기준 스냅샷(`toHaveScreenshot`) 시각 회귀 체크를 구축하고 GitHub Actions CI(`ci.yml`) 및 [AGENTS.md](AGENTS.md) 하네스 규칙과 연결.
 
 ---
 
@@ -71,12 +72,14 @@ graph LR
 project_yogi/
 ├── apps/
 │   ├── frontend/              # Next.js 클라이언트 및 UI 로직 (포트 3001)
+│   │   └── e2e/               # Playwright E2E · 접근성 · 시각 회귀 테스트
 │   └── backend/               # NestJS 서버, AI 파이프라인 및 크롤러 (포트 3002)
 ├── packages/
 │   ├── shared-types/          # 프론트/백엔드 공유 DTO 및 타입 정의
 │   ├── eslint-config/         # 프로젝트 전역 공유 ESLint 규칙
 │   └── typescript-config/     # 공유 TypeScript configuration
 ├── .github/workflows/         # CI/CD 자동화 워크플로우 (ci.yml, cd.yml)
+├── AGENTS.md                  # AI 에이전트 UI/프론트엔드 검증 하네스 규칙
 ├── docker-compose.yml         # 멀티 컨테이너 로컬/CI 오케스트레이션
 ├── turbo.json                 # Turborepo 빌드 & 캐싱 설정
 └── antigravity/               # 프로젝트 코어 AI 에이전트 지침 및 프롬프트
@@ -116,6 +119,9 @@ npm run build
 
 # Vitest 및 Supertest 전체 테스트 실행
 npm run test
+
+# 프론트엔드 Playwright E2E · 접근성 테스트 실행
+npm run test:e2e -w frontend
 
 # 전역 코드 린팅
 npm run lint
@@ -159,6 +165,22 @@ npm run test
 # 백엔드 / 프론트엔드 v8 테스트 커버리지 리포트 확인
 cd apps/backend && npm run test:cov
 cd apps/frontend && npx vitest run --coverage
+```
+
+### 🎭 Playwright E2E · 접근성 · 시각 회귀 테스트 (`apps/frontend/e2e`)
+GitHub Actions CI 환경(`ubuntu-latest`)에서 백엔드/외부 AI API에 의존하지 않고 결정적으로 동작하도록 `page.route()` 기반 네트워크 모킹을 적용했습니다. 또한 [AGENTS.md](AGENTS.md)를 통해 UI 수정 시 Playwright E2E 및 접근성 검사 통과를 AI 에이전트 작업 완료 조건으로 강제합니다.
+
+- **핵심 플로우 검증**: 진단 입력 → Top 3 결과 카드 렌더링 및 비동기 AI 사유(`/summary`) 로딩 전환 확인
+- **폴백 UI 검증**: 진단 생성(`POST`) 실패 시 폼 에러 배너 및 재시도 상태, 결과 조회(`GET`) 실패 및 AI 요약 지연/실패 시 폴백 UI 노출 확인
+- **접근성 자동 검사 (`@axe-core/playwright`)**: 결과 페이지 기준 `AxeBuilder` 자동 스캔 위반 **0건** 검증 (`label`, `select-name`, `role-img-alt`, `heading-order`, `region` 보완)
+- **시각 회귀 체크 (`toHaveScreenshot`)**: `#step-recommendation` 영역을 Linux Playwright 컨테이너(`mcr.microsoft.com/playwright:v1.66.1-noble`) 기준 스냅샷(`*-linux.png`)과 비교 (`animations: 'disabled'`, `maxDiffPixelRatio: 0.02`; Windows 로컬 실행 시 자동 skip)
+
+```bash
+# 프론트엔드 E2E + 접근성 테스트 실행 (로컬)
+npm run test:e2e -w frontend
+
+# 의도적인 UI 변경 시 Linux 기준 스냅샷 갱신 (Docker 필요)
+docker run --rm -e CI=true -v "${PWD}:/work" -v yogi_linux_node_modules:/work/node_modules -w /work mcr.microsoft.com/playwright:v1.66.1-noble bash -c "npm ci --ignore-scripts && cd /work/apps/frontend && npx next build && npx playwright test -g '시각 회귀' --update-snapshots"
 ```
 
 ### ⚡ 부하 테스트 및 성능 최적화 (k6 · 50 VUs)

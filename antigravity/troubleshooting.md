@@ -128,3 +128,14 @@
   - **JSON 파싱 성공률 (HTTP 200 기준)**: **`100.00%`** 유지 (`v3` 20/20, `v4` 18/18)
   - **성공 응답 지연**: `avg 5,062ms → 1,155ms (-77.18%)`, `med 5,379ms → 1,115ms (-79.27%)`, `p95 9,704ms → 1,808ms (-81.37%)`, `2,000ms` 초과율 **`76.47% → 0.00%`**
   - **단위 테스트**: `recommendations.service.spec.ts` 18/18 통과 확인.
+
+## 18. Playwright E2E · 접근성(`@axe-core/playwright`) · Docker Linux 시각 회귀 구축 및 환경 이슈 해결
+- **문제 발생**:
+  - Windows 비ASCII 경로(`바탕 화면/프로그래밍`)에서 Playwright `webServer`가 `next dev`(Turbopack)를 구동할 때 `Next.js package not found` 패닉이 발생함.
+  - `page.route('**/api/v1/recommendations/${id}*')` 글롭 패턴에서 `*`가 `/`를 매칭하지 못해 `/summary` 하위 경로가 모킹을 우회, 미실행 백엔드(`localhost:3002`)로 프록시되며 `ECONNREFUSED`가 발생함.
+  - `@axe-core/playwright` 자동 스캔 결과 결과 페이지에서 **5종 접근성 위반**(`label`, `select-name`, `role-img-alt`, `heading-order`, `region`)이 검출됨.
+  - Windows 로컬과 GitHub Actions(`ubuntu-latest`) 간 폰트·렌더링 차이로 인해 `toHaveScreenshot()` 기준 스냅샷이 OS별로 달라지는 문제가 있음.
+- **해결 방안**:
+  - **서버 구동 & 라우트 모킹**: `playwright.config.ts`에서 로컬 개발 서버는 `next dev --webpack`, CI는 `next start`로 분기하고, `vitest.config.mts`에서 `e2e/**`를 제외함. `diagnosis.spec.ts`의 API 모킹은 `new RegExp('/api/v1/recommendations/...')` 정규식으로 교체해 `/summary` 요청까지 안정적으로 가로채도록 수정함.
+  - **접근성 위반 5종 해소**: `DiagnosticForm.tsx`의 `<label>`–`<select>`/`<input>` `htmlFor`/`id` 연결, `ConcentricDonutChart.tsx` `<Doughnut>` `aria-label` 추가, `OptionCard.tsx`/`RecommendationCard.tsx` 제목 계층 `h3 → h2` 조정, `VerticalStepper.tsx`를 `<nav aria-label="진단 단계 이동">` 랜드마크로 변경해 `axe-core` 위반 **0건** 달성.
+  - **Docker 기반 Linux 시각 회귀**: `mcr.microsoft.com/playwright:v1.66.1-noble` 컨테이너에 격리 볼륨(`yogi_linux_node_modules`)으로 Linux 의존성을 설치해 `recommendation-top3-chromium-linux.png` 기준 스냅샷을 생성하고, Windows 로컬 실행 시에는 `process.platform !== 'linux'` 조건으로 자동 skip되도록 구성해 CI(`5 passed`)와 로컬 개발 양쪽의 안정성을 확보함.

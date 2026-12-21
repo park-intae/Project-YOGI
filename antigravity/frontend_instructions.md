@@ -55,3 +55,8 @@
 - [x] 백엔드 변경된 엔드포인트(`api/v1/recommendations` 등)와 통신하도록 Axios API 호출 주소 동기화
 - [x] '다른 요금제 보기' (VW-003, FR-008) 기능 구현: 상위 3개 외의 추천 결과를 리스트 형식으로 볼 수 있는 동적 UI 구현
 - [x] 관련 파일(app/page.tsx, DiagnosticForm.tsx, api.ts) 수정 후 캐시 초기화 및 빌드 에러 확인
+
+## 10. Playwright E2E · 접근성 · 시각 회귀 검증 규칙 (AGENTS.md 동기화)
+- `apps/frontend` 내 UI 컴포넌트, 페이지, 스타일, 상태 관리 또는 API 연동 코드를 수정한 경우, `npm run test -w frontend`, `npm run lint -w frontend`, `npm run test:e2e -w frontend`를 모두 통과해야 작업을 완료할 수 있음.
+- E2E 테스트(`apps/frontend/e2e/`)는 백엔드/외부 AI API에 의존하지 않도록 `page.route()` 모킹을 유지해 CI(`ubuntu-latest`)에서 결정적으로 통과해야 함.
+- 모든 신규/수정 화면은 `@axe-core/playwright` 접근성 검사에서 위반이 없어야 하며(`label`, `aria-label`, heading 계층, landmark 준수), 결과 카드 등 의도적 레이아웃 변경 시 Docker Playwright Linux 컨테이너로 `*-linux.png` 기준 스냅샷을 함께 갱신할 것.
