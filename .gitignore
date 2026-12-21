@@ -98,6 +98,11 @@ public
 # vuepress build output
 .vuepress/dist
 
+# Playwright
+playwright-report/
+test-results/
+playwright/.cache/
+
 # vuepress v2.x temp and cache directory
 .temp
 .cache
