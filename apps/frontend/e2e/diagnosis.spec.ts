@@ -217,4 +217,44 @@ test.describe('진단 입력 및 AI 요금제 추천 핵심 플로우', () => {
 
     expect(accessibilityScanResults.violations).toEqual([]);
   });
+
+  test('주요 결과 카드 레이아웃 시각 회귀 체크를 통과한다', async ({ page }) => {
+    test.skip(process.platform !== 'linux', '시각 회귀 스냅샷은 Linux(Docker/CI) 환경에서만 검증합니다.');
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route(new RegExp(`/api/v1/recommendations/${MOCK_INPUT_ID}`), async (route) => {
+      const url = route.request().url();
+      if (url.includes('/summary')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ai_summary_comment: '현재 요금제 대비 월 55,100원 절감 가능한 KT M모바일 요금제를 1순위로 추천합니다.',
+          }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockRecommendationsResponse),
+      });
+    });
+
+    await page.goto(`/?input_id=${MOCK_INPUT_ID}`);
+    await expect(page.getByRole('heading', { name: 'AI 추천 요금제' })).toBeVisible();
+    await expect(
+      page.getByText('현재 요금제 대비 월 55,100원 절감 가능한 KT M모바일 요금제를 1순위로 추천합니다.')
+    ).toBeVisible();
+
+    // CountUp / Chart.js 애니메이션이 끝난 안정 상태에서 스크린샷 비교
+    await page.waitForTimeout(1200);
+
+    const recommendationSection = page.locator('#step-recommendation');
+    await expect(recommendationSection).toHaveScreenshot('recommendation-top3.png', {
+      animations: 'disabled',
+      maxDiffPixelRatio: 0.02,
+    });
+  });
 });
